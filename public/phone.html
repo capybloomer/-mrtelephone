@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mr.Telephone</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<!-- Nav -->
+<nav>
+  <a class="nav-brand" href="/">Mr.<span>Telephone</span></a>
+  <div class="nav-links">
+    <a class="nav-link" href="/">Search</a>
+    <a class="nav-link" href="/#invites" onclick="event.preventDefault();window.location.href='/';setTimeout(()=>showTab&&showTab('invites'),100)">Invites</a>
+    <button class="nav-link" onclick="logout()">Sign out</button>
+  </div>
+  <span class="nav-user" id="navUser"></span>
+</nav>
+
+<div class="page" id="pageContent" style="display:none">
+
+  <!-- Phone hero -->
+  <div class="phone-hero" id="phoneHero">
+    <div class="flex items-center gap-2" style="margin-bottom:.25rem">
+      <a href="/" style="color:#94a3b8;font-size:.85rem;text-decoration:none">← Back</a>
+    </div>
+    <div class="number font-mono" id="heroNumber">—</div>
+    <div class="name" id="heroName"></div>
+    <div class="stats">
+      <div>
+        <div class="stat-label">Avg Rating</div>
+        <div class="stat-val" id="heroRating">—</div>
+      </div>
+      <div>
+        <div class="stat-label">Reviews</div>
+        <div class="stat-val" id="heroCount">0</div>
+      </div>
+      <div style="margin-left:auto">
+        <button class="btn btn-outline btn-sm" onclick="openEditModal()"
+                style="color:#94a3b8;border-color:#475569">✏️ Edit name</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Write review -->
+  <div class="card mb-2" id="reviewForm">
+    <div class="card-body">
+      <p class="section-title">Write a Review</p>
+      <div id="reviewAlert" class="alert alert-error"></div>
+
+      <div class="form-group mb-1">
+        <label>Your Rating</label>
+        <div class="stars" id="starPicker">
+          <span class="star interactive" data-v="1">★</span>
+          <span class="star interactive" data-v="2">★</span>
+          <span class="star interactive" data-v="3">★</span>
+          <span class="star interactive" data-v="4">★</span>
+          <span class="star interactive" data-v="5">★</span>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label>Review <span class="text-muted">(optional)</span></label>
+        <textarea id="reviewText" placeholder="Share your experience with this number…"></textarea>
+      </div>
+
+      <button class="btn btn-primary" onclick="submitReview()" id="reviewBtn">Submit Review</button>
+    </div>
+  </div>
+
+  <!-- Reviews list -->
+  <div>
+    <p class="section-title" id="reviewsTitle">Reviews</p>
+    <div id="reviewsList" class="stack"></div>
+  </div>
+</div>
+
+<!-- Edit Name Modal -->
+<div class="modal-backdrop" id="editModal" onclick="closeEditModal(event)">
+  <div class="modal">
+    <p class="modal-title">Edit Name / Label</p>
+    <div id="editAlert" class="alert alert-error"></div>
+    <div class="form-group">
+      <label>Name</label>
+      <input type="text" id="editNameInput" placeholder="e.g. John's Pest Control">
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="closeEditModal()">Cancel</button>
+      <button class="btn btn-primary" onclick="submitEditName()" id="editBtn">Save</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  /* ── Bootstrap ───────────────────────────────────────────────── */
+  const params  = new URLSearchParams(window.location.search);
+  const phoneId = params.get('id');
+  let phone     = null;
+  let selectedRating = 0;
+
+  if (!phoneId) window.location.replace('/');
+
+  async function init() {
+    const me = await fetch('/api/auth/me');
+    if (!me.ok) { window.location.replace('/login.html'); return; }
+    const user = await me.json();
+    document.getElementById('navUser').textContent = user.username;
+
+    await Promise.all([loadPhone(), loadReviews()]);
+    document.getElementById('pageContent').style.display = '';
+  }
+
+  /* ── Helpers ─────────────────────────────────────────────────── */
+  function esc(str) {
+    if (!str) return '';
+    return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+              .replace(/"/g,'&quot;').replace(/'/g,'&#039;');
+  }
+
+  function formatPhone(n) {
+    const d = n.replace(/\D/g,'');
+    if (d.length === 10) return `(${d.slice(0,3)}) ${d.slice(3,6)}-${d.slice(6)}`;
+    if (d.length === 11 && d[0]==='1') return `+1 (${d.slice(1,4)}) ${d.slice(4,7)}-${d.slice(7)}`;
+    return n;
+  }
+
+  function starsHtml(rating, size = '1.1rem') {
+    let s = '';
+    for (let i = 1; i <= 5; i++)
+      s += `<span class="star ${i <= Math.round(rating) ? 'filled' : ''}" style="font-size:${size}">★</span>`;
+    return `<span class="stars">${s}</span>`;
+  }
+
+  function formatDate(dt) {
+    if (!dt) return '';
+    const d = new Date(dt + 'Z');
+    return d.toLocaleDateString('en-US', { month:'short', day:'numeric', year:'numeric' });
+  }
+
+  function initials(name) {
+    return (name || '?').slice(0,2).toUpperCase();
+  }
+
+  function logout() {
+    fetch('/api/auth/logout', {method:'POST'}).then(() => window.location.replace('/login.html'));
+  }
+
+  /* ── Load phone ──────────────────────────────────────────────── */
+  async function loadPhone() {
+    const res = await fetch(`/api/phones/${phoneId}`);
+    if (!res.ok) { window.location.replace('/'); return; }
+    phone = await res.json();
+
+    document.title = `${formatPhone(phone.number)} — Mr.Telephone`;
+
+    document.getElementById('heroNumber').textContent =
+      formatPhone(phone.number);
+
+    document.getElementById('heroName').textContent =
+      phone.name ? phone.name : 'No name assigned';
+
+    document.getElementById('heroRating').innerHTML =
+      phone.avg_rating
+        ? `${starsHtml(phone.avg_rating, '1rem')} ${phone.avg_rating}`
+        : '—';
+
+    document.getElementById('heroCount').textContent =
+      phone.review_count || 0;
+
+    document.getElementById('editNameInput').value = phone.name || '';
+  }
+
+  /* ── Load reviews ────────────────────────────────────────────── */
+  async function loadReviews() {
+    const res   = await fetch(`/api/reviews?phone_id=${phoneId}`);
+    const data  = await res.json();
+    const list  = document.getElementById('reviewsList');
+    const title = document.getElementById('reviewsTitle');
+
+    list.innerHTML = '';
+    title.textContent = `Reviews (${data.length})`;
+
+    if (data.length === 0) {
+      list.innerHTML = `
+        <div class="empty-state">
+          <div class="icon">💬</div>
+          <p>No reviews yet. Be the first to review this number.</p>
+        </div>`;
+      return;
+    }
+
+    data.forEach(r => {
+      const card = document.createElement('div');
+      card.className = 'review-card';
+      card.innerHTML = `
+        <div class="review-header">
+          <div class="reviewer-avatar">${esc(initials(r.reviewer))}</div>
+          <div style="flex:1">
+            <div class="reviewer-name">${esc(r.reviewer)}</div>
+            <div class="review-date">${formatDate(r.created_at)}</div>
+          </div>
+          <div>${starsHtml(r.rating)}</div>
+        </div>
+        ${r.text ? `<p class="review-text">${esc(r.text)}</p>` : ''}`;
+      list.appendChild(card);
+    });
+  }
+
+  /* ── Star picker ─────────────────────────────────────────────── */
+  const starPicker = document.getElementById('starPicker');
+  const starEls    = starPicker.querySelectorAll('.star');
+
+  starPicker.addEventListener('mouseover', (e) => {
+    if (!e.target.matches('.star')) return;
+    const v = +e.target.dataset.v;
+    starEls.forEach(s => s.classList.toggle('hover', +s.dataset.v <= v));
+  });
+
+  starPicker.addEventListener('mouseleave', () => {
+    starEls.forEach(s => s.classList.remove('hover'));
+  });
+
+  starPicker.addEventListener('click', (e) => {
+    if (!e.target.matches('.star')) return;
+    selectedRating = +e.target.dataset.v;
+    starEls.forEach(s => s.classList.toggle('filled', +s.dataset.v <= selectedRating));
+  });
+
+  /* ── Submit review ───────────────────────────────────────────── */
+  async function submitReview() {
+    const text    = document.getElementById('reviewText').value.trim();
+    const alertEl = document.getElementById('reviewAlert');
+    const btn     = document.getElementById('reviewBtn');
+
+    alertEl.className = 'alert alert-error';
+
+    if (!selectedRating) {
+      alertEl.textContent = 'Please select a star rating';
+      alertEl.className   = 'alert alert-error show';
+      return;
+    }
+
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span>';
+
+    try {
+      const res  = await fetch('/api/reviews', {
+        method:  'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body:    JSON.stringify({ phone_id: +phoneId, rating: selectedRating, text }),
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        alertEl.textContent = data.error || 'Failed to submit review';
+        alertEl.className   = 'alert alert-error show';
+        return;
+      }
+
+      // Reset form
+      selectedRating = 0;
+      starEls.forEach(s => s.classList.remove('filled'));
+      document.getElementById('reviewText').value = '';
+
+      await Promise.all([loadPhone(), loadReviews()]);
+
+    } catch (err) {
+      alertEl.textContent = 'Network error';
+      alertEl.className   = 'alert alert-error show';
+    } finally {
+      btn.disabled    = false;
+      btn.textContent = 'Submit Review';
+    }
+  }
+
+  /* ── Edit name modal ─────────────────────────────────────────── */
+  function openEditModal() {
+    document.getElementById('editModal').classList.add('open');
+    document.getElementById('editNameInput').focus();
+  }
+
+  function closeEditModal(e) {
+    if (!e || e.target === document.getElementById('editModal')) {
+      document.getElementById('editModal').classList.remove('open');
+      document.getElementById('editAlert').className = 'alert alert-error';
+    }
+  }
+
+  async function submitEditName() {
+    const name    = document.getElementById('editNameInput').value.trim();
+    const alertEl = document.getElementById('editAlert');
+    const btn     = document.getElementById('editBtn');
+
+    alertEl.className = 'alert alert-error';
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span>';
+
+    try {
+      const res  = await fetch(`/api/phones/${phoneId}`, {
+        method:  'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body:    JSON.stringify({ name }),
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        alertEl.textContent = data.error || 'Failed to update name';
+        alertEl.className   = 'alert alert-error show';
+        return;
+      }
+
+      closeEditModal();
+      await loadPhone();
+
+    } catch (err) {
+      alertEl.textContent = 'Network error';
+      alertEl.className   = 'alert alert-error show';
+    } finally {
+      btn.disabled    = false;
+      btn.textContent = 'Save';
+    }
+  }
+
+  /* ── Boot ────────────────────────────────────────────────────── */
+  init();
+</script>
+</body>
+</html>

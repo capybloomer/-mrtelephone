@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mr.Telephone</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<!-- Nav -->
+<nav>
+  <a class="nav-brand" href="/">Mr.<span>Telephone</span></a>
+  <div class="nav-links">
+    <button class="nav-link active" id="tabSearch" onclick="showTab('search')">Search</button>
+    <button class="nav-link" id="tabInvites" onclick="showTab('invites')">Invites</button>
+    <button class="nav-link" onclick="logout()">Sign out</button>
+  </div>
+  <span class="nav-user" id="navUser"></span>
+</nav>
+
+<!-- SEARCH TAB -->
+<div id="searchTab" class="page">
+  <div class="hero">
+    <h2>Look up a <em>phone number</em></h2>
+    <p>Search by number or name — leave reviews, see what others say.</p>
+    <div class="search-wrap">
+      <svg class="search-icon" width="18" height="18" viewBox="0 0 24 24" fill="none"
+           stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+      </svg>
+      <input type="text" id="searchInput" placeholder="Enter phone number or name…"
+             autocomplete="off" autofocus>
+    </div>
+  </div>
+
+  <div id="searchResults" class="stack mt-2"></div>
+
+  <div id="addSection" style="display:none" class="mt-3">
+    <hr class="divider">
+    <p class="text-sm text-muted mb-2">
+      No results for "<span id="searchQuery"></span>". Would you like to add it?
+    </p>
+    <button class="btn btn-outline" onclick="openAddModal()">+ Add this number</button>
+  </div>
+
+  <div id="recentSection" class="mt-2">
+    <p class="section-title">Recently Added</p>
+    <div id="recentList" class="stack"></div>
+  </div>
+</div>
+
+<!-- INVITES TAB -->
+<div id="invitesTab" class="page" style="display:none">
+  <div class="flex items-center justify-between mb-2">
+    <h2 style="font-size:1.3rem;font-weight:800;color:var(--navy)">My Invites</h2>
+    <button class="btn btn-primary btn-sm" onclick="generateInvite()">+ New Invite</button>
+  </div>
+  <p class="text-sm text-muted mb-2">
+    Share invite links with people you want to join. Each code is single-use.
+  </p>
+
+  <div id="inviteAlert" class="alert" style="display:none"></div>
+  <div id="inviteList" class="stack"></div>
+  <div id="inviteEmpty" class="empty-state" style="display:none">
+    <div class="icon">✉️</div>
+    <p>You haven't generated any invites yet.</p>
+  </div>
+</div>
+
+<!-- ADD PHONE MODAL -->
+<div class="modal-backdrop" id="addModal" onclick="closeAddModal(event)">
+  <div class="modal">
+    <p class="modal-title">Add Phone Number</p>
+    <div id="addAlert" class="alert alert-error"></div>
+    <div class="form-group">
+      <label>Phone Number</label>
+      <input type="tel" id="addNumber" placeholder="e.g. (555) 867-5309" autocomplete="off">
+    </div>
+    <div class="form-group">
+      <label>Name / Label <span class="text-muted">(optional)</span></label>
+      <input type="text" id="addName" placeholder="e.g. John's Pest Control">
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="closeAddModal()">Cancel</button>
+      <button class="btn btn-primary" onclick="submitAddPhone()" id="addBtn">Add Number</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  /* ── Auth check ──────────────────────────────────────────────── */
+  let currentUser = null;
+
+  async function init() {
+    const res = await fetch('/api/auth/me');
+    if (!res.ok) { window.location.replace('/login.html'); return; }
+    currentUser = await res.json();
+    document.getElementById('navUser').textContent = currentUser.username;
+    loadRecent();
+  }
+
+  async function logout() {
+    await fetch('/api/auth/logout', { method: 'POST' });
+    window.location.replace('/login.html');
+  }
+
+  /* ── Tabs ────────────────────────────────────────────────────── */
+  function showTab(tab) {
+    document.getElementById('searchTab').style.display  = tab === 'search'  ? '' : 'none';
+    document.getElementById('invitesTab').style.display = tab === 'invites' ? '' : 'none';
+    document.getElementById('tabSearch').classList.toggle('active', tab === 'search');
+    document.getElementById('tabInvites').classList.toggle('active', tab === 'invites');
+    if (tab === 'invites') loadInvites();
+  }
+
+  /* ── Helpers ─────────────────────────────────────────────────── */
+  function formatPhone(n) {
+    const d = n.replace(/\D/g,'');
+    if (d.length === 10) return `(${d.slice(0,3)}) ${d.slice(3,6)}-${d.slice(6)}`;
+    if (d.length === 11 && d[0]==='1') return `+1 (${d.slice(1,4)}) ${d.slice(4,7)}-${d.slice(7)}`;
+    return n;
+  }
+
+  function stars(rating, count) {
+    if (!rating) return `<span class="text-muted text-sm">No reviews</span>`;
+    let s = '';
+    for (let i = 1; i <= 5; i++)
+      s += `<span class="star ${i <= Math.round(rating) ? 'filled' : ''}">★</span>`;
+    return `<span class="stars">${s}</span> <span class="text-sm text-muted">${rating} (${count})</span>`;
+  }
+
+  function phoneCard(p) {
+    const el = document.createElement('a');
+    el.href      = `/phone.html?id=${p.id}`;
+    el.className = 'phone-card';
+    el.innerHTML = `
+      <div>
+        <div class="phone-number">${formatPhone(p.number)}</div>
+        <div class="phone-name">${p.name ? esc(p.name) : '<em style="color:var(--gray-400)">No name assigned</em>'}</div>
+      </div>
+      <div class="phone-meta">
+        ${stars(p.avg_rating, p.review_count)}
+      </div>`;
+    return el;
+  }
+
+  function esc(str) {
+    return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+              .replace(/"/g,'&quot;').replace(/'/g,'&#039;');
+  }
+
+  /* ── Search ──────────────────────────────────────────────────── */
+  let searchTimer = null;
+  const searchInput = document.getElementById('searchInput');
+
+  searchInput.addEventListener('input', () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(doSearch, 280);
+  });
+
+  async function doSearch() {
+    const q = searchInput.value.trim();
+    const results   = document.getElementById('searchResults');
+    const addSec    = document.getElementById('addSection');
+    const recentSec = document.getElementById('recentSection');
+    const querySpan = document.getElementById('searchQuery');
+
+    if (!q) {
+      results.innerHTML = '';
+      addSec.style.display    = 'none';
+      recentSec.style.display = '';
+      return;
+    }
+
+    recentSec.style.display = 'none';
+    results.innerHTML = '<p class="text-muted text-sm">Searching…</p>';
+
+    const res  = await fetch(`/api/phones/search?q=${encodeURIComponent(q)}`);
+    const data = await res.json();
+
+    results.innerHTML = '';
+
+    if (data.length === 0) {
+      querySpan.textContent = q;
+      addSec.style.display  = '';
+      // pre-fill the modal with the search query (if it looks like a number)
+      document.getElementById('addNumber').value = q;
+    } else {
+      addSec.style.display = 'none';
+      data.forEach(p => results.appendChild(phoneCard(p)));
+    }
+  }
+
+  /* ── Recent ──────────────────────────────────────────────────── */
+  async function loadRecent() {
+    const recentList = document.getElementById('recentList');
+    const r = await fetch('/api/phones/recent');
+    const phones = await r.json();
+
+    recentList.innerHTML = '';
+    if (phones.length === 0) {
+      recentList.innerHTML = `
+        <div class="empty-state">
+          <div class="icon">📱</div>
+          <p>No phone numbers yet. Be the first to add one!</p>
+          <button class="btn btn-outline mt-2" onclick="openAddModal()">+ Add Number</button>
+        </div>`;
+    } else {
+      phones.forEach(p => recentList.appendChild(phoneCard(p)));
+    }
+  }
+
+  /* ── Add phone modal ─────────────────────────────────────────── */
+  function openAddModal() {
+    document.getElementById('addModal').classList.add('open');
+    document.getElementById('addNumber').focus();
+  }
+
+  function closeAddModal(e) {
+    if (!e || e.target === document.getElementById('addModal')) {
+      document.getElementById('addModal').classList.remove('open');
+      document.getElementById('addAlert').className = 'alert alert-error';
+    }
+  }
+
+  async function submitAddPhone() {
+    const number  = document.getElementById('addNumber').value.trim();
+    const name    = document.getElementById('addName').value.trim();
+    const alertEl = document.getElementById('addAlert');
+    const btn     = document.getElementById('addBtn');
+
+    alertEl.className = 'alert alert-error';
+
+    if (!number) {
+      alertEl.textContent = 'Please enter a phone number';
+      alertEl.className   = 'alert alert-error show';
+      return;
+    }
+
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span>';
+
+    try {
+      const res  = await fetch('/api/phones', {
+        method:  'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body:    JSON.stringify({ number, name }),
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        if (res.status === 409) {
+          // already exists — go to it
+          closeAddModal();
+          doSearch();
+          return;
+        }
+        alertEl.textContent = data.error || 'Failed to add number';
+        alertEl.className   = 'alert alert-error show';
+        return;
+      }
+
+      closeAddModal();
+      window.location.href = `/phone.html?id=${data.id}`;
+    } catch (err) {
+      alertEl.textContent = 'Network error';
+      alertEl.className   = 'alert alert-error show';
+    } finally {
+      btn.disabled      = false;
+      btn.textContent   = 'Add Number';
+    }
+  }
+
+  /* ── Invites ─────────────────────────────────────────────────── */
+  async function loadInvites() {
+    const list  = document.getElementById('inviteList');
+    const empty = document.getElementById('inviteEmpty');
+    list.innerHTML = '';
+
+    const res     = await fetch('/api/invites');
+    const invites = await res.json();
+
+    if (invites.length === 0) {
+      empty.style.display = '';
+      return;
+    }
+    empty.style.display = 'none';
+
+    invites.forEach(inv => {
+      const link = `${location.origin}/register?code=${inv.code}`;
+      const row  = document.createElement('div');
+      row.className = 'invite-row';
+      row.innerHTML = `
+        <div style="flex:1;min-width:0">
+          <div class="invite-code">${esc(inv.code)}</div>
+          <div class="invite-link">${link}</div>
+          ${inv.used
+            ? `<div class="text-sm text-muted" style="margin-top:2px">Used by <strong>${esc(inv.used_by)}</strong></div>`
+            : ''}
+        </div>
+        <span class="badge ${inv.used ? 'badge-used' : 'badge-avail'}">${inv.used ? 'Used' : 'Available'}</span>
+        ${!inv.used ? `<button class="btn btn-ghost btn-sm" onclick="copyLink('${link}')">Copy</button>` : ''}`;
+      list.appendChild(row);
+    });
+  }
+
+  async function generateInvite() {
+    const alertEl = document.getElementById('inviteAlert');
+    const res  = await fetch('/api/invites', { method: 'POST' });
+    const data = await res.json();
+
+    if (!res.ok) {
+      alertEl.textContent = data.error || 'Failed to generate invite';
+      alertEl.className   = 'alert alert-error show';
+      alertEl.style.display = '';
+      return;
+    }
+    alertEl.style.display = 'none';
+    loadInvites();
+  }
+
+  function copyLink(link) {
+    navigator.clipboard.writeText(link).then(() => {
+      const alertEl = document.getElementById('inviteAlert');
+      alertEl.textContent   = 'Invite link copied to clipboard!';
+      alertEl.className     = 'alert alert-success show';
+      alertEl.style.display = '';
+      setTimeout(() => { alertEl.style.display = 'none'; }, 3000);
+    });
+  }
+
+  /* ── Boot ────────────────────────────────────────────────────── */
+  init();
+</script>
+</body>
+</html>

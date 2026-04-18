@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Login — Mr.Telephone</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="auth-wrap">
+  <div class="auth-card">
+    <div class="auth-logo">
+      <h1>Mr.<span>Telephone</span></h1>
+      <p>Sign in to your account</p>
+    </div>
+
+    <div id="alert" class="alert alert-error"></div>
+
+    <form id="loginForm">
+      <div class="form-group">
+        <label for="username">Username</label>
+        <input type="text" id="username" placeholder="your_username" autocomplete="username" required>
+      </div>
+      <div class="form-group">
+        <label for="password">Password</label>
+        <input type="password" id="password" placeholder="••••••••" autocomplete="current-password" required>
+      </div>
+      <button type="submit" class="btn btn-primary btn-full" id="submitBtn">
+        Sign in
+      </button>
+    </form>
+
+    <p class="text-center text-sm text-muted mt-2">
+      Need an account? Ask a member for an invite link.
+    </p>
+  </div>
+</div>
+
+<script>
+  // If already logged in, go to home
+  fetch('/api/auth/me').then(r => {
+    if (r.ok) window.location.replace('/');
+  });
+
+  const form       = document.getElementById('loginForm');
+  const alertEl    = document.getElementById('alert');
+  const submitBtn  = document.getElementById('submitBtn');
+
+  function showError(msg) {
+    alertEl.textContent = msg;
+    alertEl.className   = 'alert alert-error show';
+  }
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    alertEl.className = 'alert';
+    submitBtn.disabled = true;
+    submitBtn.innerHTML = '<span class="spinner"></span>';
+
+    const username = document.getElementById('username').value.trim();
+    const password = document.getElementById('password').value;
+
+    try {
+      const res  = await fetch('/api/auth/login', {
+        method:  'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body:    JSON.stringify({ username, password }),
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        showError(data.error || 'Login failed');
+        return;
+      }
+
+      window.location.replace('/');
+    } catch (err) {
+      showError('Network error — please try again');
+    } finally {
+      submitBtn.disabled = false;
+      submitBtn.textContent = 'Sign in';
+    }
+  });
+</script>
+</body>
+</html>

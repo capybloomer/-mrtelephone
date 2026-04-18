@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Register — Mr.Telephone</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="auth-wrap">
+  <div class="auth-card">
+    <div class="auth-logo">
+      <h1>Mr.<span>Telephone</span></h1>
+      <p id="subtitle">Create your account</p>
+    </div>
+
+    <div id="alert" class="alert"></div>
+
+    <div id="noCode" style="display:none" class="text-center">
+      <p class="text-muted text-sm">This registration link is missing an invite code.</p>
+      <p class="text-sm mt-1">Ask a member to share a valid invite link with you.</p>
+      <a href="/login.html" class="btn btn-outline btn-full mt-2">Back to login</a>
+    </div>
+
+    <form id="registerForm">
+      <div id="codeInfo" class="alert alert-info show mb-2" style="font-size:.82rem"></div>
+      <div class="form-group">
+        <label for="username">Username</label>
+        <input type="text" id="username" placeholder="your_username"
+               autocomplete="username" minlength="3" maxlength="30" required
+               pattern="[a-zA-Z0-9_]+" title="Letters, numbers, and underscores only">
+      </div>
+      <div class="form-group">
+        <label for="password">Password</label>
+        <input type="password" id="password" placeholder="At least 6 characters"
+               autocomplete="new-password" minlength="6" required>
+      </div>
+      <div class="form-group">
+        <label for="password2">Confirm Password</label>
+        <input type="password" id="password2" placeholder="••••••••"
+               autocomplete="new-password" required>
+      </div>
+      <button type="submit" class="btn btn-primary btn-full" id="submitBtn">
+        Create account
+      </button>
+    </form>
+
+    <p class="text-center text-sm text-muted mt-2">
+      Already have an account? <a href="/login.html" style="color:var(--teal)">Sign in</a>
+    </p>
+  </div>
+</div>
+
+<script>
+  // If already logged in, go to home
+  fetch('/api/auth/me').then(r => { if (r.ok) window.location.replace('/'); });
+
+  const params = new URLSearchParams(window.location.search);
+  const code   = params.get('code') || '';
+
+  const alertEl  = document.getElementById('alert');
+  const form     = document.getElementById('registerForm');
+  const codeInfo = document.getElementById('codeInfo');
+  const noCode   = document.getElementById('noCode');
+
+  if (!code) {
+    form.style.display   = 'none';
+    noCode.style.display = 'block';
+    codeInfo.style.display = 'none';
+  } else {
+    codeInfo.textContent = `Invite code: ${code}`;
+  }
+
+  function showError(msg) {
+    alertEl.textContent = msg;
+    alertEl.className   = 'alert alert-error show';
+  }
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    alertEl.className = 'alert';
+
+    const username  = document.getElementById('username').value.trim();
+    const password  = document.getElementById('password').value;
+    const password2 = document.getElementById('password2').value;
+    const submitBtn = document.getElementById('submitBtn');
+
+    if (password !== password2) {
+      return showError('Passwords do not match');
+    }
+
+    submitBtn.disabled = true;
+    submitBtn.innerHTML = '<span class="spinner"></span>';
+
+    try {
+      const res  = await fetch('/api/auth/register', {
+        method:  'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body:    JSON.stringify({ username, password, code }),
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        showError(data.error || 'Registration failed');
+        return;
+      }
+
+      window.location.replace('/');
+    } catch (err) {
+      showError('Network error — please try again');
+    } finally {
+      submitBtn.disabled  = false;
+      submitBtn.textContent = 'Create account';
+    }
+  });
+</script>
+</body>
+</html>
